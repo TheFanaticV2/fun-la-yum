@@ -1,0 +1,26 @@
+import {db,auth,counter,message} from './firebase.js';
+import {collection,doc,getDoc,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+const $=id=>document.getElementById(id);let people=[],unsubs=[];const stamp=p=>p.createdAt?.toDate().toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})||'–';
+const googleLogin = $('google-login');
+googleLogin.onclick = async () => {
+  googleLogin.disabled = true;
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch {
+    message('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่', true);
+  } finally {
+    googleLogin.disabled = false;
+  }
+};
+onAuthStateChanged(auth,async user=>{unsubs.forEach(f=>f());unsubs=[];$('panel').hidden=true;$('login').hidden=false;if(!user)return;try{if(!(await getDoc(doc(db,'admins','organizer'))).exists()){message('ไม่มีสิทธิ์เข้าถึง',true);await signOut(auth);return}$('login').hidden=true;$('panel').hidden=false;message('');unsubs.push(onSnapshot(counter,s=>{const n=s.data()?.count??0;$('count').textContent=n+' / 10';$('progress').value=n}),onSnapshot(collection(db,'participants'),s=>{people=s.docs.map(d=>({key:d.id,...d.data()})).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));$('people').replaceChildren();for(const p of people){const li=document.createElement('li'),name=document.createElement('b'),time=document.createElement('small'),btn=document.createElement('button');name.textContent=p.name;time.textContent=stamp(p);btn.textContent='ลบ';btn.className='secondary danger';btn.onclick=()=>remove(p);li.append(name,time,btn);$('people').append(li)}}))}catch(error){
+  if (error.code === 'permission-denied') {
+    message('บัญชี Google นี้ไม่มีสิทธิ์เข้าถึงรายชื่อ', true);
+    await signOut(auth);
+    return;
+  }
+  message('ไม่สามารถเข้าถึงระบบได้', true);
+}});
+async function remove(p){if(!confirm('ลบ '+p.name+' ?'))return;try{await runTransaction(db,async tx=>{const ref=doc(db,'participants',p.key);const [c,s]=await Promise.all([tx.get(counter),tx.get(ref)]);if(!s.exists())return;tx.delete(ref);tx.delete(doc(db,'registrations',s.data().uid));tx.update(counter,{count:Math.max(0,c.data().count-1)})})}catch{message('ไม่สามารถลบได้',true)}}
+$('reset').onclick=async()=>{if(!confirm('ล้างรายชื่อทั้งหมด?'))return;try{await runTransaction(db,async tx=>{const c=await tx.get(counter);const snapshot=[...people];const refs=snapshot.map(p=>doc(db,'participants',p.key));const docs=await Promise.all(refs.map(r=>tx.get(r)));if(c.data().count!==docs.filter(d=>d.exists()).length)throw Error('retry');docs.forEach(d=>{if(d.exists()){tx.delete(d.ref);tx.delete(doc(db,'registrations',d.data().uid))}});tx.set(counter,{count:0})})}catch{message('กรุณาลองใหม่',true)}};
+$('logout').onclick=()=>signOut(auth);$('export').onclick=()=>{const safe=s=>'"'+String(s).replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';const csv='\ufeffชื่อ,เวลาลงทะเบียน\n'+people.map(p=>[safe(p.name),safe(stamp(p))].join(',')).join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='fun-la-yum.csv';a.click();URL.revokeObjectURL(url)};
