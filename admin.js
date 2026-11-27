@@ -1,21 +1,29 @@
-import {db,auth,counter,message} from './firebase.js';
+import {db,auth,counter,normalize,message} from './firebase.js';
 import {collection,doc,getDoc,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
-import {GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 const $=id=>document.getElementById(id);let people=[],unsubs=[];const stamp=p=>p.createdAt?.toDate().toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})||'–';
-const googleLogin = $('google-login');
-googleLogin.onclick = async () => {
-  googleLogin.disabled = true;
+const organizerUsername = 'jayjay';
+const organizerEmail = 'jayjay@fun-la-yum.invalid';
+const loginButton = $('login-button');
+$('login').onsubmit = async event => {
+  event.preventDefault();
+  if (normalize($('username').value) !== organizerUsername) {
+    message('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', true);
+    return;
+  }
+  loginButton.disabled = true;
   try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
+    await signInWithEmailAndPassword(auth, organizerEmail, $('password').value);
   } catch {
-    message('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่', true);
+    message('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', true);
   } finally {
-    googleLogin.disabled = false;
+    $('password').value = '';
+    loginButton.disabled = false;
   }
 };
-onAuthStateChanged(auth,async user=>{unsubs.forEach(f=>f());unsubs=[];$('panel').hidden=true;$('login').hidden=false;if(!user)return;try{if(!(await getDoc(doc(db,'admins','organizer'))).exists()){message('ไม่มีสิทธิ์เข้าถึง',true);await signOut(auth);return}$('login').hidden=true;$('panel').hidden=false;message('');unsubs.push(onSnapshot(counter,s=>{const n=s.data()?.count??0;$('count').textContent=n+' / 10';$('progress').value=n}),onSnapshot(collection(db,'participants'),s=>{people=s.docs.map(d=>({key:d.id,...d.data()})).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));$('people').replaceChildren();for(const p of people){const li=document.createElement('li'),name=document.createElement('b'),time=document.createElement('small'),btn=document.createElement('button');name.textContent=p.name;time.textContent=stamp(p);btn.textContent='ลบ';btn.className='secondary danger';btn.onclick=()=>remove(p);li.append(name,time,btn);$('people').append(li)}}))}catch(error){
+onAuthStateChanged(auth,async user=>{unsubs.forEach(f=>f());unsubs=[];$('panel').hidden=true;$('login').hidden=false;if(!user)return;try{if((await getDoc(doc(db,'admins',user.uid))).data()?.active !== true){message('ไม่มีสิทธิ์เข้าถึง',true);await signOut(auth);return}$('login').hidden=true;$('panel').hidden=false;message('');unsubs.push(onSnapshot(counter,s=>{const n=s.data()?.count??0;$('count').textContent=n+' / 10';$('progress').value=n}),onSnapshot(collection(db,'participants'),s=>{people=s.docs.map(d=>({key:d.id,...d.data()})).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));$('people').replaceChildren();for(const p of people){const li=document.createElement('li'),name=document.createElement('b'),time=document.createElement('small'),btn=document.createElement('button');name.textContent=p.name;time.textContent=stamp(p);btn.textContent='ลบ';btn.className='secondary danger';btn.onclick=()=>remove(p);li.append(name,time,btn);$('people').append(li)}}))}catch(error){
   if (error.code === 'permission-denied') {
-    message('บัญชี Google นี้ไม่มีสิทธิ์เข้าถึงรายชื่อ', true);
+    message('บัญชีนี้ไม่มีสิทธิ์เข้าถึงรายชื่อ', true);
     await signOut(auth);
     return;
   }
