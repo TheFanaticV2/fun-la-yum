@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null; }
+  function admin() {
+   return signed()
+    && request.auth.token.firebase.sign_in_provider == 'google.com'
+    && request.auth.token.email_verified == true
+    && get(/databases/$(database)/documents/admins/organizer).data.email == request.auth.token.email;
+  }
+  function eventPath() { return /databases/$(database)/documents/event/fun-la-yum; }
+  function person(k) { return /databases/$(database)/documents/participants/$(k); }
+  function registration(u) { return /databases/$(database)/documents/registrations/$(u); }
+  function validIncrement(k,u) {
+   return signed() && u == request.auth.uid && k is string && k.matches('^[0-9a-f]{64}$')
+    && get(eventPath()).data.count < 10
+    && getAfter(eventPath()).data.count == get(eventPath()).data.count + 1
+    && !exists(person(k)) && !exists(registration(u))
+    && getAfter(person(k)).data.uid == u && getAfter(registration(u)).data.key == k;
+  }
+  function validCount() {
+   return request.resource.data.keys().hasOnly(['count'])
+    && request.resource.data.count is int
+    && request.resource.data.count >= 0
+    && request.resource.data.count <= 10;
+  }
+  match /event/fun-la-yum {
+   allow read: if true;
+   allow create: if admin() && validCount();
+   allow update: if validCount() && (admin()
+    || (signed() && validIncrement(getAfter(registration(request.auth.uid)).data.key, request.auth.uid)));
+  }
+  match /participants/{k} {
+   allow get: if admin();
+   allow list: if admin();
+   allow create: if request.resource.data.keys().hasOnly(['name','uid','createdAt']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80 && request.resource.data.createdAt == request.time && validIncrement(k,request.resource.data.uid);
+   allow update,delete: if admin();
+  }
+  match /registrations/{u} {
+   allow get: if admin() || (signed() && request.auth.uid == u);
+   allow list: if admin();
+   allow create: if request.resource.data.keys().hasOnly(['key']) && validIncrement(request.resource.data.key,u);
+   allow update,delete: if admin();
+  }
+  match /admins/organizer { allow get: if admin(); }
+ }
+}
